@@ -2,6 +2,8 @@
 // host: version ordering and the manifest signature check.
 // Copyright 2026 NuVoxel LLC. Licensed under the Apache License, Version 2.0.
 #include <ctype.h>
+#include <stdio.h>
+#include <strings.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -42,3 +44,57 @@ bool nvu_sig_verify(const char *pem, const uint8_t *data, size_t n, const uint8_
     return ok;
 }
 
+
+bool nvu_repo_from_base(const char *base, char *out, size_t n)
+{
+    static const char pre[] = "https://github.com/";
+    if (!base || strncasecmp(base, pre, sizeof(pre) - 1)) return false;
+    const char *o = base + sizeof(pre) - 1;
+    const char *s1 = strchr(o, '/');
+    if (!s1 || s1 == o) return false;
+    const char *s2 = strchr(s1 + 1, '/');
+    size_t k = s2 ? (size_t)(s2 - o) : strlen(o);
+    if (k == (size_t)(s1 - o) + 1 || k + 1 > n) return false;
+    memcpy(out, o, k);
+    out[k] = 0;
+    return true;
+}
+
+static bool owner_is(const char *repo, const char *owner)
+{
+    size_t k = strlen(owner);
+    return repo && !strncasecmp(repo, owner, k) && repo[k] == '/';
+}
+
+nv_signer_t nvu_decide_signer(const char *cfg_repo, const char *manifest_repo,
+                              bool nuvoxel_ok, bool maker_ok, const char **why)
+{
+    const char *w = NULL;
+    nv_signer_t s = NV_SIGNER_NONE;
+    // A manifest that names another repository was copied: no signature on it counts.
+    bool same = manifest_repo && cfg_repo && !strcasecmp(manifest_repo, cfg_repo);
+    bool other = manifest_repo && !same;
+    if (other) {
+        if (nuvoxel_ok || maker_ok) w = "the signed manifest names another repository";
+    } else if (nuvoxel_ok) {
+        // NuVoxel's key speaks only for NuVoxel's repositories. Manifests from before
+        // nuvoxel.repo existed (2026.12.10 and earlier) name none; they still count.
+        if (owner_is(cfg_repo, "nuvoxel")) s = NV_SIGNER_NUVOXEL;
+        else w = "NuVoxel's key does not sign this repository";
+    }
+    if (s == NV_SIGNER_NONE && !other && maker_ok) {
+        // A maker's key counts only when the manifest says which repository it is for.
+        if (same) { s = NV_SIGNER_MAKER; w = NULL; }
+        else if (!w) w = "a community manifest must name its repository";
+    }
+    if (why) *why = w;
+    return s;
+}
+
+const char *nv_update_signer_label(nv_signer_t s, const char *repo, char *buf, size_t n)
+{
+    if (s == NV_SIGNER_NUVOXEL) snprintf(buf, n, "NuVoxel");
+    else if (s == NV_SIGNER_MAKER) snprintf(buf, n, "Community, signed by %s", repo && *repo ? repo : "its maker");
+    else snprintf(buf, n, "Unsigned");
+    return buf;
+}

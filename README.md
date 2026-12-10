@@ -43,6 +43,11 @@ if (nv_update_check(NULL, &rel, &err) && rel.newer)
     nv_update_install(&rel, /*allow_unofficial=*/false, &err);
 ```
 
+A community build uses `maker_pubkey_pem` (its maker's key) in place of, or as
+well as, NuVoxel's. Releases are labelled **NuVoxel**, **Community, signed by
+owner/repo** or **Unsigned** (`rel.label`), and the label never blocks an install.
+See [docs/COMMUNITY.md](docs/COMMUNITY.md).
+
 You need `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` and a partition table with two
 OTA slots. See [`examples/basic`](examples/basic).
 
