@@ -87,6 +87,26 @@ static const char *jstr(const cJSON *o, const char *k)
     return cJSON_IsString(v) ? v->valuestring : NULL;
 }
 
+int nv_update_list(char tags[][40], int max, nv_update_err_t *err)
+{
+    if (!g_nvu_cfg.release_base) { nvu_fail(err, "not_configured", "updater has no release source", NULL); return -1; }
+    char url[200];
+    strlcpy(url, g_nvu_cfg.release_base, sizeof(url) - 5);
+    for (size_t l = strlen(url); l && url[l - 1] == '/'; l--) url[l - 1] = 0;
+    strlcat(url, ".atom", sizeof(url));     // https://github.com/<owner>/<repo>/releases.atom
+    const int cap = 64 * 1024;
+    char *buf = malloc(cap + 1);
+    if (!buf) { nvu_fail(err, "no_memory", "out of memory", NULL); return -1; }
+    int status = 0;
+    int got = fetch(url, (uint8_t *)buf, cap, &status);
+    int n = -1;
+    if (got < 0) nvu_fail(err, "network", "could not reach the release feed", NULL);
+    else if (status != 200) nvu_fail(err, "http", "the release feed answered %s", status == 404 ? "404" : "an error");
+    else { buf[got] = 0; n = nvu_atom_tags(buf, tags, max); }
+    free(buf);
+    return n;
+}
+
 bool nv_update_check(const char *tag, nv_release_t *out, nv_update_err_t *err)
 {
     memset(out, 0, sizeof(*out));
