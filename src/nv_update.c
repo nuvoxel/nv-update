@@ -14,7 +14,14 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_app_format.h"
+#include "esp_idf_version.h"
+#if ESP_IDF_VERSION_MAJOR >= 5
 #include "esp_app_desc.h"
+#else
+// ESP-IDF 4.4 (Arduino-ESP32 2.x): same descriptor, older name.
+#include "esp_ota_ops.h"
+#define esp_app_get_description esp_ota_get_app_description
+#endif
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "mbedtls/sha256.h"
@@ -69,7 +76,11 @@ void nvu_fail(nv_update_err_t *err, const char *code, const char *fmt, const cha
 static void lock(void)   { if (!s_mx) s_mx = xSemaphoreCreateMutex(); xSemaphoreTake(s_mx, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(s_mx); }
 
-const char *nv_update_running_version(void) { return esp_app_get_description()->version; }
+const char *nv_update_running_version(void)
+{
+    return g_nvu_cfg.running_version && g_nvu_cfg.running_version[0] ? g_nvu_cfg.running_version
+                                                                      : esp_app_get_description()->version;
+}
 
 // ── gate ─────────────────────────────────────────────────────────────────────
 
@@ -148,7 +159,7 @@ static bool check_head(nv_update_err_t *err)
     if (strcmp(proj, me->project_name)) { nvu_fail(err, "bad_image", "image is a different project (%s)", proj); return false; }
     memcpy(s_new_ver, ad->version, sizeof(s_new_ver) - 1);
     s_new_ver[sizeof(s_new_ver) - 1] = 0;
-    ESP_LOGW(TAG, "image ok: %s %s (built %s %s), running %s", proj, s_new_ver, ad->date, ad->time, me->version);
+    ESP_LOGW(TAG, "image ok: %s %s (built %s %s), running %s", proj, s_new_ver, ad->date, ad->time, nv_update_running_version());
     return true;
 }
 
