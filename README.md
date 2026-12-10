@@ -53,7 +53,11 @@ OTA slots. See [`examples/basic`](examples/basic).
 
 **ESP-IDF:** add this directory to `EXTRA_COMPONENT_DIRS` under the name
 `nv_update` (the example shows how), or clone it as `components/nv_update`.
-**PlatformIO / Arduino:** add the repository to `lib_deps`.
+**PlatformIO / Arduino:** add the repository to `lib_deps`. On Arduino-ESP32 2.x
+(ESP-IDF 4.4), also set `running_version` (the prebuilt app descriptor does not
+carry the sketch's version) and `ca_pem` (that core has no certificate bundle):
+PEM roots that github.com and its download host chain to, such as USERTrust ECC
+and ISRG Root X1. NuVoxel Scan does this.
 
 ## Releasing
 
