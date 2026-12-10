@@ -1,0 +1,6 @@
+version: "2026.12.10"
+description: "One firmware updater for NuVoxel ESP32 devices: GitHub Releases manifest, sha256, signed official builds, idle-gated restart, rollback."
+url: "https://github.com/nuvoxel/nv-update"
+license: "Apache-2.0"
+dependencies:
+  idf: ">=5.3"

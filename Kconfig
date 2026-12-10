@@ -1,0 +1,22 @@
+menu "NuVoxel updater (nv_update)"
+
+    config NV_UPDATE_HEALTH_TIMEOUT_S
+        int "Seconds a new image has to prove itself before rollback"
+        default 90
+        range 10 600
+        help
+            After the first boot of a new image the device must report healthy
+            (nv_update_config_t.healthy) within this time, or it rolls back to
+            the previous image. Needs CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE.
+
+    config NV_UPDATE_GATE_EVERY_KB
+        int "Re-check the idle gate every N KiB while writing"
+        default 64
+        range 4 1024
+
+    config NV_UPDATE_MANIFEST_MAX
+        int "Largest release manifest accepted (bytes)"
+        default 8192
+        range 1024 65536
+
+endmenu

@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+# nv-release — build, sign and check a NuVoxel release manifest.
+# Copyright 2026 NuVoxel LLC. Licensed under the Apache License, Version 2.0.
+#
+# Python 3.9+ standard library plus the `openssl` command (LibreSSL on macOS is
+# fine). No other dependencies.
+#
+#   nv-release keygen  KEYDIR
+#   nv-release make    --out DIR --name "NuVoxel Panel" --version 2026.12.10.001 \
+#                      --build image=nuvoxel-panel-ws43,chip=ESP32-P4,ota=build/filla_panel.bin,factory=build/merged.bin \
+#                      [--build ...] [--min-driver-proto N] [--notes-url URL]
+#   nv-release sign    --key KEYDIR/private.pem DIR
+#   nv-release verify  [--pubkey KEYDIR/public.pem] DIR
+#
+# `make` copies each image into DIR under its release name (<image>-<version>.bin,
+# <image>-<version>-factory.bin), writes DIR/manifest.json (every build, read by
+# devices and ESPHome) and DIR/<image>.manifest.json (one build, for the browser
+# installer). Upload everything in DIR to the GitHub release tagged v<version>.
+# See docs/MANIFEST.md for the format and docs/RELEASING.md for the steps.
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+VERSION_RE = re.compile(r"^\d{4}\.\d{2}\.\d{2}\.\d{3}$")
+CHIPS = {"ESP32", "ESP32-S2", "ESP32-S3", "ESP32-C3", "ESP32-C5", "ESP32-C6", "ESP32-H2", "ESP32-P4"}
+SCHEMA = 1
+
+
+def die(msg):
+    print(f"nv-release: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def digest(path, algo):
+    h = hashlib.new(algo)
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 16), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def openssl(*args, **kw):
+    r = subprocess.run(["openssl", *args], capture_output=True, **kw)
+    if r.returncode != 0:
+        die("openssl " + " ".join(args[:2]) + " failed: " + r.stderr.decode(errors="replace").strip())
+    return r
+
+
+# ── keygen ───────────────────────────────────────────────────────────────────
+def cmd_keygen(a):
+    os.makedirs(a.keydir, exist_ok=True)
+    priv = os.path.join(a.keydir, "private.pem")
+    pub = os.path.join(a.keydir, "public.pem")
+    if os.path.exists(priv):
+        die(f"{priv} exists; refusing to overwrite a signing key")
+    old = os.umask(0o077)
+    try:
+        openssl("ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", priv)
+    finally:
+        os.umask(old)
+    openssl("ec", "-in", priv, "-pubout", "-out", pub)
+    print(f"private key: {priv}  (keep offline; never commit it)")
+    print(f"public key:  {pub}   (compile into firmware as official_pubkey_pem)")
+    print(open(pub).read())
+
+
+# ── make ─────────────────────────────────────────────────────────────────────
+def parse_build(s):
+    d = {}
+    for part in s.split(","):
+        if "=" not in part:
+            die(f"--build: expected key=value, got {part!r}")
+        k, v = part.split("=", 1)
+        d[k.strip()] = v.strip()
+    for k in ("image", "chip", "ota"):
+        if k not in d:
+            die(f"--build {s!r}: missing {k}=")
+    if d["chip"] not in CHIPS:
+        die(f"--build: chip must be one of {', '.join(sorted(CHIPS))}")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", d["image"]):
+        die(f"--build: image id {d['image']!r} must be lowercase letters, digits and '-'")
+    return d
+
+
+def cmd_make(a):
+    if not VERSION_RE.match(a.version):
+        die("--version must be a date version, YYYY.MM.DD.NNN (e.g. 2026.12.10.001)")
+    tag = a.tag or f"v{a.version}"
+    os.makedirs(a.out, exist_ok=True)
+    builds, seen = [], set()
+    for spec in a.build:
+        b = parse_build(spec)
+        if b["image"] in seen:
+            die(f"image {b['image']} given twice")
+        seen.add(b["image"])
+        ota_name = f"{b['image']}-{a.version}.bin"
+        shutil.copyfile(b["ota"], os.path.join(a.out, ota_name))
+        p = os.path.join(a.out, ota_name)
+        ota = {"path": ota_name, "sha256": digest(p, "sha256"), "md5": digest(p, "md5"),
+               "size": os.path.getsize(p)}
+        if a.notes_url:
+            ota["release_url"] = a.notes_url
+        entry = {"chipFamily": b["chip"], "image": b["image"], "ota": ota}
+        if "factory" in b:
+            fac_name = f"{b['image']}-{a.version}-factory.bin"
+            shutil.copyfile(b["factory"], os.path.join(a.out, fac_name))
+            fp = os.path.join(a.out, fac_name)
+            entry["parts"] = [{"path": fac_name, "offset": 0, "sha256": digest(fp, "sha256")}]
+        builds.append(entry)
+
+    meta = {"schema": SCHEMA, "tag": tag, "min_driver_proto": a.min_driver_proto}
+    manifest = {"name": a.name, "version": a.version, "new_install_prompt_erase": True,
+                "builds": builds, "nuvoxel": meta}
+    write_json(os.path.join(a.out, "manifest.json"), manifest)
+    for b in builds:
+        if "parts" in b:  # the browser installer flashes the factory image
+            one = dict(manifest, builds=[b])
+            write_json(os.path.join(a.out, f"{b['image']}.manifest.json"), one)
+    print(f"wrote {a.out}/manifest.json: {a.name} {a.version}, {len(builds)} build(s); tag {tag}")
+    print("next: nv-release sign --key <private.pem> " + a.out)
+
+
+def write_json(path, obj):
+    # Signed bytes: deterministic, compact enough, newline-terminated.
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(obj, f, indent=2, sort_keys=False, ensure_ascii=True)
+        f.write("\n")
+
+
+# ── sign / verify ────────────────────────────────────────────────────────────
+def cmd_sign(a):
+    man = os.path.join(a.dir, "manifest.json")
+    if not os.path.exists(man):
+        die(f"{man} not found; run make first")
+    openssl("dgst", "-sha256", "-sign", a.key, "-out", man + ".sig", man)
+    print(f"signed {man} -> {man}.sig")
+
+
+def cmd_verify(a):
+    man = os.path.join(a.dir, "manifest.json")
+    with open(man, "rb") as f:
+        raw = f.read()
+    m = json.loads(raw)
+    problems = []
+    if not VERSION_RE.match(m.get("version", "")):
+        problems.append(f"version {m.get('version')!r} is not YYYY.MM.DD.NNN")
+    nv = m.get("nuvoxel", {})
+    if nv.get("tag") != f"v{m.get('version')}":
+        problems.append(f"tag {nv.get('tag')!r} does not match version")
+    for b in m.get("builds", []):
+        o = b.get("ota", {})
+        p = os.path.join(a.dir, o.get("path", ""))
+        if not os.path.isfile(p):
+            problems.append(f"{b.get('image')}: {o.get('path')} missing")
+            continue
+        if digest(p, "sha256") != o.get("sha256"):
+            problems.append(f"{b.get('image')}: sha256 mismatch")
+        if os.path.getsize(p) != o.get("size"):
+            problems.append(f"{b.get('image')}: size mismatch")
+        if not o.get("path", "").startswith(f"{b.get('image')}-{m.get('version')}"):
+            problems.append(f"{b.get('image')}: file name does not follow <image>-<version>.bin")
+        for part in b.get("parts", []):
+            pp = os.path.join(a.dir, part["path"])
+            if not os.path.isfile(pp) or digest(pp, "sha256") != part.get("sha256"):
+                problems.append(f"{b.get('image')}: factory image {part['path']} missing or changed")
+    sig = man + ".sig"
+    if a.pubkey:
+        if not os.path.exists(sig):
+            problems.append("manifest.json.sig missing")
+        else:
+            r = subprocess.run(["openssl", "dgst", "-sha256", "-verify", a.pubkey, "-signature", sig, man],
+                               capture_output=True)
+            if r.returncode != 0:
+                problems.append("signature does not verify with " + a.pubkey)
+    elif os.path.exists(sig):
+        print("note: signature present but not checked (no --pubkey)")
+    if problems:
+        for p in problems:
+            print("FAIL " + p)
+        sys.exit(1)
+    print(f"OK {m['name']} {m['version']}: {len(m['builds'])} build(s)" + (", signature verified" if a.pubkey else ""))
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="nv-release", description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    k = sub.add_parser("keygen"); k.add_argument("keydir"); k.set_defaults(fn=cmd_keygen)
+    m = sub.add_parser("make")
+    m.add_argument("--out", required=True)
+    m.add_argument("--name", required=True)
+    m.add_argument("--version", required=True)
+    m.add_argument("--tag")
+    m.add_argument("--build", action="append", required=True)
+    m.add_argument("--min-driver-proto", type=int, default=0)
+    m.add_argument("--notes-url")
+    m.set_defaults(fn=cmd_make)
+    s = sub.add_parser("sign"); s.add_argument("--key", required=True); s.add_argument("dir"); s.set_defaults(fn=cmd_sign)
+    v = sub.add_parser("verify"); v.add_argument("--pubkey"); v.add_argument("dir"); v.set_defaults(fn=cmd_verify)
+    a = ap.parse_args()
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()
