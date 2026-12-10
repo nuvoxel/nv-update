@@ -1,0 +1,10 @@
+{
+  "$schema": "https://nuvoxel.com/schemas/build.v1.json",
+  "schema": 1,
+  "name": "nv-update",
+  "summary": "One firmware updater for ESP32 devices: releases from GitHub, checked by hash and signature, restarted only when idle, with rollback. Used by NuVoxel's devices and open to community builds.",
+  "license": "Apache-2.0",
+  "status": "In use",
+  "tags": ["firmware", "esp32", "updates"],
+  "youtube": { "channel": "https://www.youtube.com/@nuvoxel", "videos": [] }
+}
