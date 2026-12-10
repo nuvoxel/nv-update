@@ -63,6 +63,10 @@ computer, against ESP-IDF's own copy of Mbed TLS. It checks a real key and
 signature made by `nv-release`, plus wrong-key and tampered cases.
 `examples/basic` builds for ESP32-S3 and ESP32-P4.
 
+## Secret scanning
+
+Every push and pull request runs gitleaks and detect-secrets over the repository, and trivy for known-vulnerable dependencies (`.github/workflows/security.yml`). Run the same secret checks before each commit with `pre-commit install` (see `.pre-commit-config.yaml`). Known false positives, such as the test keys, are listed in `.gitleaksignore` and `.secrets.baseline`.
+
 ## Origin
 
 This component started from the NuVoxel Keypad's `fwupdate.c` and the NuVoxel
