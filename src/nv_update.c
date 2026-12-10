@@ -46,6 +46,8 @@ static volatile bool     s_restart_pending;
 static char              s_restart_why[72];
 static bool              s_restart_gated;
 static volatile bool     s_marked_healthy;
+static esp_ota_img_states_t s_run_state = ESP_OTA_IMG_UNDEFINED;
+static bool s_run_state_known;
 
 #define HEAD_LEN sizeof(s_head)
 
@@ -96,6 +98,10 @@ bool nv_update_begin(size_t total, const char *source, const char *expected_sha2
     char why[96];
     const char *g;
     if (s_restart_pending) { nvu_fail(err, "restart_pending", "an update is installed and waiting to restart", NULL); return false; }
+    if (s_run_state_known && s_run_state == ESP_OTA_IMG_PENDING_VERIFY && !s_marked_healthy) {
+        nvu_fail(err, "verifying", "this firmware is still being verified after its own update; try again in a minute", NULL);
+        return false;
+    }
     lock();
     if (s_active) { unlock(); nvu_fail(err, "update_in_progress", "another update is in progress", NULL); return false; }
     if ((g = nv_update_gate(why, sizeof(why)))) { unlock(); nvu_fail(err, g, "%s", why); return false; }
@@ -294,11 +300,16 @@ bool nv_update_restart(const char *why, bool gated, nv_update_err_t *err)
 
 // ── rollback guard ───────────────────────────────────────────────────────────
 
+// The running image's OTA state, read from flash once at init and then kept here.
+// Reading otadata maps flash, and doing that while another task is writing the
+// update hangs an ESP32-P4 (XIP from PSRAM) until the watchdog resets it, so
+// nv_update_image_state() must never touch flash.
+
 void nv_update_mark_healthy(void)
 {
     if (s_marked_healthy) return;
     s_marked_healthy = true;
-    esp_ota_mark_app_valid_cancel_rollback();
+    if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK && s_run_state_known) s_run_state = ESP_OTA_IMG_VALID;
 }
 
 static void health_task(void *arg)
@@ -334,7 +345,9 @@ void nv_update_init(const nv_update_config_t *cfg)
     if (cfg) g_nvu_cfg = *cfg;
     esp_ota_img_states_t st;
     const esp_partition_t *run = esp_ota_get_running_partition();
-    if (esp_ota_get_state_partition(run, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY) {
+    s_run_state_known = esp_ota_get_state_partition(run, &st) == ESP_OK;
+    if (s_run_state_known) s_run_state = st;
+    if (s_run_state_known && st == ESP_OTA_IMG_PENDING_VERIFY) {
         ESP_LOGW(TAG, "first boot of new firmware in %s: verifying before keeping it", run->label);
         xTaskCreate(health_task, "nvu_health", 3072, NULL, 3, NULL);
     }
@@ -348,9 +361,8 @@ const char *nv_update_running_partition(void)
 
 const char *nv_update_image_state(void)
 {
-    esp_ota_img_states_t st;
-    if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) != ESP_OK) return "unknown";
-    switch (st) {
+    if (!s_run_state_known) return "unknown";
+    switch (s_run_state) {
     case ESP_OTA_IMG_NEW:            return "new";
     case ESP_OTA_IMG_PENDING_VERIFY: return "pending-verify";
     case ESP_OTA_IMG_VALID:          return "valid";
