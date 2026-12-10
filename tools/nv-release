@@ -88,6 +88,9 @@ def parse_build(s):
     return d
 
 
+REPO_RE = re.compile(r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}")
+
+
 def cmd_make(a):
     if not VERSION_RE.match(a.version):
         die("--version must be a date version, YYYY.MM.DD.NNN (e.g. 2026.12.10.001)")
@@ -115,6 +118,10 @@ def cmd_make(a):
         builds.append(entry)
 
     meta = {"schema": SCHEMA, "tag": tag, "min_driver_proto": a.min_driver_proto}
+    if a.repo:
+        if not REPO_RE.fullmatch(a.repo):
+            die("--repo must be owner/name, the GitHub repository whose releases carry this")
+        meta["repo"] = a.repo
     manifest = {"name": a.name, "version": a.version, "new_install_prompt_erase": True,
                 "builds": builds, "nuvoxel": meta}
     write_json(os.path.join(a.out, "manifest.json"), manifest)
@@ -153,6 +160,10 @@ def cmd_verify(a):
     nv = m.get("nuvoxel", {})
     if nv.get("tag") != f"v{m.get('version')}":
         problems.append(f"tag {nv.get('tag')!r} does not match version")
+    if a.repo and (nv.get("repo") or "").lower() != a.repo.lower():
+        problems.append(f"repo {nv.get('repo')!r} is not {a.repo}")
+    if not nv.get("repo"):
+        print("note: no nuvoxel.repo; devices count a community (maker) signature only when the manifest names its repository")
     for b in m.get("builds", []):
         o = b.get("ota", {})
         p = os.path.join(a.dir, o.get("path", ""))
@@ -184,7 +195,8 @@ def cmd_verify(a):
         for p in problems:
             print("FAIL " + p)
         sys.exit(1)
-    print(f"OK {m['name']} {m['version']}: {len(m['builds'])} build(s)" + (", signature verified" if a.pubkey else ""))
+    print(f"OK {m['name']} {m['version']}: {len(m['builds'])} build(s)" + (f" for {nv['repo']}" if nv.get("repo") else "")
+          + (", signature verified" if a.pubkey else ""))
 
 
 def main():
@@ -199,9 +211,10 @@ def main():
     m.add_argument("--build", action="append", required=True)
     m.add_argument("--min-driver-proto", type=int, default=0)
     m.add_argument("--notes-url")
+    m.add_argument("--repo", help="owner/name of the GitHub repository whose releases carry this (signed into the manifest)")
     m.set_defaults(fn=cmd_make)
     s = sub.add_parser("sign"); s.add_argument("--key", required=True); s.add_argument("dir"); s.set_defaults(fn=cmd_sign)
-    v = sub.add_parser("verify"); v.add_argument("--pubkey"); v.add_argument("dir"); v.set_defaults(fn=cmd_verify)
+    v = sub.add_parser("verify"); v.add_argument("--pubkey"); v.add_argument("--repo"); v.add_argument("dir"); v.set_defaults(fn=cmd_verify)
     a = ap.parse_args()
     a.fn(a)
 

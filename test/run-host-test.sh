@@ -19,4 +19,9 @@ head -c 4096 /dev/urandom > app.bin
     --build image=test-image,chip=ESP32-S3,ota=app.bin >/dev/null
 "$root/tools/nv-release" sign --key k1/private.pem rel >/dev/null
 "$root/tools/nv-release" verify --pubkey k1/public.pem rel
+"$root/tools/nv-release" make --out rel2 --name Test --version 2026.12.10.002 --repo jane/scale \
+    --build image=test-image,chip=ESP32-S3,ota=app.bin >/dev/null
+"$root/tools/nv-release" sign --key k2/private.pem rel2 >/dev/null
+"$root/tools/nv-release" verify --pubkey k2/public.pem --repo jane/scale rel2
+if "$root/tools/nv-release" verify --repo bob/scale rel2 >/dev/null; then echo "repo check FAILED"; exit 1; fi
 ./host_test k1/public.pem rel/manifest.json rel/manifest.json.sig k2/public.pem

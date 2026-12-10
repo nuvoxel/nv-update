@@ -109,13 +109,15 @@ bool nv_update_check(const char *tag, nv_release_t *out, nv_update_err_t *err)
     man[n] = 0;
 
     // The signature covers the exact bytes just read, before any parsing.
-    bool official = false;
-    if (g_nvu_cfg.official_pubkey_pem) {
-        int sn = 0, sst = 0;
+    bool nuvoxel_ok = false, maker_ok = false;
+    int sst = 0;
+    if (g_nvu_cfg.official_pubkey_pem || g_nvu_cfg.maker_pubkey_pem) {
         snprintf(url, sizeof(url), "%s/manifest.json.sig", dir);
-        sn = fetch(url, sig, 160, &sst);
-        official = sn > 0 && sst == 200 && nvu_sig_verify(g_nvu_cfg.official_pubkey_pem, man, n, sig, sn);
-        ESP_LOGI(TAG, "manifest signature: %s", official ? "official" : (sst == 404 ? "none" : "not official"));
+        int sn = fetch(url, sig, 160, &sst);
+        if (sn > 0 && sst == 200) {
+            nuvoxel_ok = g_nvu_cfg.official_pubkey_pem && nvu_sig_verify(g_nvu_cfg.official_pubkey_pem, man, n, sig, sn);
+            maker_ok = !nuvoxel_ok && g_nvu_cfg.maker_pubkey_pem && nvu_sig_verify(g_nvu_cfg.maker_pubkey_pem, man, n, sig, sn);
+        }
     }
 
     root = cJSON_ParseWithLength((const char *)man, n);
@@ -142,13 +144,19 @@ bool nv_update_check(const char *tag, nv_release_t *out, nv_update_err_t *err)
     strlcpy(out->sha256, sha, sizeof(out->sha256));
     out->size = cJSON_IsNumber(size) ? (uint32_t)size->valuedouble : 0;
     out->min_driver_proto = cJSON_IsNumber(proto) ? proto->valueint : 0;
-    out->signed_official = official;
+    nvu_repo_from_base(g_nvu_cfg.release_base, out->repo, sizeof(out->repo));
+    const char *why = NULL;
+    out->signer = nvu_decide_signer(out->repo, jstr(nv, "repo"), nuvoxel_ok, maker_ok, &why);
+    out->signed_official = out->signer == NV_SIGNER_NUVOXEL;
+    nv_update_signer_label(out->signer, out->repo, out->label, sizeof(out->label));
+    if (why) ESP_LOGW(TAG, "manifest signature set aside: %s", why);
+    else if (out->signer == NV_SIGNER_NONE) ESP_LOGI(TAG, "manifest signature: %s", sst == 404 ? "none" : "not verified");
     out->newer = nv_update_version_cmp(ver, nv_update_running_version()) > 0;
     if (!strncmp(path, "https://", 8)) strlcpy(out->url, path, sizeof(out->url));
     else if (out->tag[0]) snprintf(out->url, sizeof(out->url), "%s/download/%s/%s", g_nvu_cfg.release_base, out->tag, path);
     else snprintf(out->url, sizeof(out->url), "%s/%s", dir, path);
     ok = true;
-    ESP_LOGI(TAG, "release %s (%s): %s, %s", out->version, out->tag, out->newer ? "newer" : "not newer", official ? "official" : "unofficial");
+    ESP_LOGI(TAG, "release %s (%s): %s, %s", out->version, out->tag, out->newer ? "newer" : "not newer", out->label);
     nvu_status(NV_UPDATE_IDLE, -1, out->newer ? "Update available" : "Up to date");
 
 out:
@@ -162,8 +170,9 @@ out:
 bool nv_update_install(const nv_release_t *rel, bool allow_unofficial, nv_update_err_t *err)
 {
     if (!rel || !rel->url[0]) { nvu_fail(err, "bad_release", "no release to install", NULL); return false; }
-    if (g_nvu_cfg.official_pubkey_pem && !rel->signed_official && !allow_unofficial) {
-        nvu_fail(err, "unofficial", "release %s is not signed by NuVoxel; confirm to install it anyway", rel->version);
+    bool want = g_nvu_cfg.official_pubkey_pem || g_nvu_cfg.maker_pubkey_pem;
+    if (want && rel->signer == NV_SIGNER_NONE && !allow_unofficial) {
+        nvu_fail(err, "unofficial", "release %s is unsigned; confirm to install it anyway", rel->version);
         return false;
     }
     char why[96];

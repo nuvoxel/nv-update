@@ -31,6 +31,37 @@ int main(int argc, char **argv)
     CHECK(nv_update_version_cmp("2026.12.10", "2026.12.10.001") < 0);
     CHECK(nv_update_version_cmp("", "2026.12.10.001") < 0);
 
+    // Repository from the release base.
+    char r[80];
+    CHECK(nvu_repo_from_base("https://github.com/nuvoxel/panel/releases", r, sizeof(r)) && !strcmp(r, "nuvoxel/panel"));
+    CHECK(nvu_repo_from_base("https://github.com/Jane-D/spool.scale/releases/", r, sizeof(r)) && !strcmp(r, "Jane-D/spool.scale"));
+    CHECK(nvu_repo_from_base("https://github.com/a/b", r, sizeof(r)) && !strcmp(r, "a/b"));
+    CHECK(!nvu_repo_from_base("https://example.com/a/b/releases", r, sizeof(r)));
+    CHECK(!nvu_repo_from_base("https://github.com/onlyowner", r, sizeof(r)));
+    CHECK(!nvu_repo_from_base("https://github.com/a//releases", r, sizeof(r)));
+    CHECK(!nvu_repo_from_base(NULL, r, sizeof(r)));
+
+    // Who signed it. (cfg_repo, manifest repo, NuVoxel key ok, maker key ok)
+    const char *why;
+    CHECK(nvu_decide_signer("nuvoxel/panel", NULL, true, false, &why) == NV_SIGNER_NUVOXEL && !why);       // old manifests
+    CHECK(nvu_decide_signer("nuvoxel/panel", "nuvoxel/panel", true, false, &why) == NV_SIGNER_NUVOXEL);
+    CHECK(nvu_decide_signer("NuVoxel/MMKeypad", "nuvoxel/mmkeypad", true, false, &why) == NV_SIGNER_NUVOXEL); // gitleaks:allow (a sample repository name)
+    CHECK(nvu_decide_signer("nuvoxel/panel", "nuvoxel/MMKeypad", true, false, &why) == NV_SIGNER_NONE && why); // copied
+    CHECK(nvu_decide_signer("jane/scale", NULL, true, false, &why) == NV_SIGNER_NONE && why);       // our key, their repo
+    CHECK(nvu_decide_signer("jane/scale", "jane/scale", true, false, &why) == NV_SIGNER_NONE && why);
+    CHECK(nvu_decide_signer("nuvoxelx/panel", NULL, true, false, &why) == NV_SIGNER_NONE);        // owner prefix only
+    CHECK(nvu_decide_signer("jane/scale", "jane/scale", false, true, &why) == NV_SIGNER_MAKER && !why);
+    CHECK(nvu_decide_signer("jane/scale", "Jane/Scale", false, true, &why) == NV_SIGNER_MAKER);
+    CHECK(nvu_decide_signer("jane/scale", NULL, false, true, &why) == NV_SIGNER_NONE && why);       // must name its repo
+    CHECK(nvu_decide_signer("jane/scale", "bob/scale", false, true, &why) == NV_SIGNER_NONE && why); // copied
+    CHECK(nvu_decide_signer("nuvoxel/panel", "nuvoxel/panel", false, true, &why) == NV_SIGNER_MAKER);
+    CHECK(nvu_decide_signer("jane/scale", "jane/scale", false, false, &why) == NV_SIGNER_NONE && !why);
+    CHECK(nvu_decide_signer(NULL, "jane/scale", false, true, &why) == NV_SIGNER_NONE);
+    char lb[112];
+    CHECK(!strcmp(nv_update_signer_label(NV_SIGNER_NUVOXEL, "nuvoxel/panel", lb, sizeof(lb)), "NuVoxel"));
+    CHECK(!strcmp(nv_update_signer_label(NV_SIGNER_MAKER, "jane/scale", lb, sizeof(lb)), "Community, signed by jane/scale"));
+    CHECK(!strcmp(nv_update_signer_label(NV_SIGNER_NONE, "jane/scale", lb, sizeof(lb)), "Unsigned"));
+
     if (argc == 5) {   // pubkey.pem manifest.json manifest.json.sig other-pubkey.pem
         size_t kn, mn, sn, on;
         char *key = (char *)slurp(argv[1], &kn);

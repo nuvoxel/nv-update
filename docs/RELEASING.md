@@ -9,7 +9,7 @@ These steps are the same for every NuVoxel firmware repository.
    `esptool.py merge_bin` or `idf.py merge-bin`.
 3. **Make the manifest:**
    ```sh
-   nv-release make --out dist --name "NuVoxel Panel" --version 2026.12.10.001 \
+   nv-release make --out dist --name "NuVoxel Panel" --version 2026.12.10.001 --repo nuvoxel/panel \
      --build image=nuvoxel-panel-ws43,chip=ESP32-P4,ota=build/app.bin,factory=build/merged.bin
    ```
 4. **Sign it** on the maintainer's machine, with the key kept offline:

@@ -67,8 +67,13 @@ typedef struct {
     // This firmware's image id, matched against builds[].image in the manifest,
     // e.g. "nuvoxel-panel-ws43". One project can ship several images.
     const char *image;
-    // PEM public key that signs official releases (ECDSA P-256), or NULL.
+    // PEM public key that signs NuVoxel's own releases (ECDSA P-256), or NULL.
+    // It counts only for repositories under github.com/nuvoxel/.
     const char *official_pubkey_pem;
+    // Community firmware: the maker's own public key (the "publicKey" in their
+    // repository's nuvoxel.json), or NULL. It counts only for a manifest that names
+    // this same repository (nuvoxel.repo; see docs/MANIFEST.md).
+    const char *maker_pubkey_pem;
     // Seconds a new image has to report healthy before it is rolled back.
     // 0 uses CONFIG_NV_UPDATE_HEALTH_TIMEOUT_S. Needs
     // CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE; without it the image is kept.
@@ -93,6 +98,14 @@ void nv_update_init(const nv_update_config_t *cfg);
 
 // ── pull: releases ───────────────────────────────────────────────────────────
 
+// Who signed a release, as every screen, log and page must say it. Never a gate:
+// an unsigned release still installs (an owner's own build), labelled.
+typedef enum {
+    NV_SIGNER_NONE = 0,   // "Unsigned"
+    NV_SIGNER_MAKER,      // "Community, signed by <owner/repo>"
+    NV_SIGNER_NUVOXEL,    // "NuVoxel"
+} nv_signer_t;
+
 typedef struct {
     char     version[32];      // "2026.12.10.001"
     char     tag[40];          // the release tag the manifest came from, if known
@@ -100,7 +113,10 @@ typedef struct {
     char     sha256[65];       // lowercase hex
     uint32_t size;             // bytes, 0 if the manifest does not say
     int      min_driver_proto; // oldest driver protocol this release needs, 0 = any
-    bool     signed_official;  // signature verified against official_pubkey_pem
+    bool     signed_official;  // signer == NV_SIGNER_NUVOXEL (kept for older callers)
+    nv_signer_t signer;
+    char     repo[80];         // "owner/repo" the releases come from (from release_base)
+    char     label[112];       // "NuVoxel", "Community, signed by owner/repo" or "Unsigned"
     bool     newer;            // version sorts after the running firmware's
 } nv_release_t;
 
@@ -108,8 +124,12 @@ typedef struct {
 // this device's build. Returns false with *err set when there is no usable build.
 bool nv_update_check(const char *tag, nv_release_t *out, nv_update_err_t *err);
 
+// The words for a signer: "NuVoxel", "Community, signed by <repo>", "Unsigned".
+const char *nv_update_signer_label(nv_signer_t s, const char *repo, char *buf, size_t n);
+
 // Download *rel and install it. allow_unofficial: install even when the release
-// is not signed by the official key (an owner's own build). On success the
+// is signed by neither key configured (an owner's own build). A maker-signed
+// release counts as signed when a maker key is configured. On success the
 // device restarts when the gate allows; the call returns before that.
 bool nv_update_install(const nv_release_t *rel, bool allow_unofficial, nv_update_err_t *err);
 

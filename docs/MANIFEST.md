@@ -48,6 +48,7 @@ know.
 | `builds[].ota` | The app image for an over-the-air update: file name relative to the manifest, plus its `sha256`, `md5` (for ESPHome) and `size`. |
 | `builds[].parts` | Optional. The merged factory image at offset 0, used by the browser installer for a first install over USB. |
 | `nuvoxel.tag` | The release tag. Devices use it to build download URLs when they read the manifest through `latest`. |
+| `nuvoxel.repo` | Optional for NuVoxel's own releases, required for a community signature to count: the `owner/name` of the GitHub repository whose releases carry this manifest. It is inside the signed bytes, so a signed manifest copied to another repository stops counting as signed there. `nv-release make --repo` writes it. |
 | `nuvoxel.min_driver_proto` | The oldest driver protocol this firmware needs, or 0 for any. New firmware keeps speaking the previous protocol, so a driver update is never urgent. |
 
 The release also carries `<image>.manifest.json` for each build that has `parts`.
@@ -60,10 +61,20 @@ because ESP Web Tools picks the first build that matches a chip family.
 manifest's exact bytes. The manifest names every file's sha256, so this one
 signature covers the whole release.
 
-* Devices compile the official public key in. A release whose signature verifies
-  is reported as **official**.
-* A release without a valid signature (an owner's own build, or a fork) installs
-  only after an explicit confirmation (`allow_unofficial`). Nothing is enforced in
+* Every release gets one of three labels, and every screen, log and page that
+  shows a release shows it (`nv_release_t.label`, `nv_update_signer_label()`):
+
+  | Label | When |
+  |---|---|
+  | **NuVoxel** | Signed by NuVoxel's key, and the device reads from a `github.com/nuvoxel/` repository. If the manifest names a repository (`nuvoxel.repo`), it must be that one. |
+  | **Community, signed by owner/repo** | Signed by the maker's key the firmware was built with (`maker_pubkey_pem`), and the manifest's `nuvoxel.repo` is the repository the device reads from. Never called "verified" or "official". |
+  | **Unsigned** | Anything else: no signature, a key the device does not have, or a signed manifest that names another repository. |
+
+* The label never blocks an install. An unsigned release (an owner's own build, or
+  a fork) installs after an explicit confirmation (`allow_unofficial`); a device
+  with a maker key treats a maker-signed release as signed.
+* NuVoxel's key counts only for NuVoxel's repositories, and a maker's key only for
+  the repository its manifest names. See [COMMUNITY.md](COMMUNITY.md). Nothing is enforced in
   hardware: no secure boot and no eFuses, so owners can always flash their own
   firmware over USB.
 * The private key never goes into CI or a repository. `tools/nv-release sign`
