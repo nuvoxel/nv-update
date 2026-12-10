@@ -14,7 +14,13 @@
 #include <string.h>
 #include "esp_log.h"
 #include "esp_http_client.h"
+#include "esp_idf_version.h"
+#if ESP_IDF_VERSION_MAJOR >= 5 || !defined(ARDUINO)
 #include "esp_crt_bundle.h"
+#define NVU_CRT_BUNDLE esp_crt_bundle_attach
+#else
+#define NVU_CRT_BUNDLE NULL     // Arduino-ESP32 2.x: set ca_pem
+#endif
 #include "cJSON.h"
 #include "sdkconfig.h"
 
@@ -35,7 +41,8 @@ static esp_http_client_handle_t open_follow(const char *url, int *status, int64_
 {
     esp_http_client_config_t cfg = {
         .url = url,
-        .crt_bundle_attach = esp_crt_bundle_attach,
+        .cert_pem = g_nvu_cfg.ca_pem,
+        .crt_bundle_attach = g_nvu_cfg.ca_pem ? NULL : NVU_CRT_BUNDLE,
         .timeout_ms = 30000,
         .buffer_size = HTTP_BUF,
         .buffer_size_tx = HTTP_BUF,

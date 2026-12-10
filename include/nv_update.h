@@ -78,6 +78,15 @@ typedef struct {
     // 0 uses CONFIG_NV_UPDATE_HEALTH_TIMEOUT_S. Needs
     // CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE; without it the image is kept.
     int health_timeout_s;
+    // This firmware's version, e.g. "2026.12.10.001", or NULL to read it from the
+    // app descriptor. Arduino-ESP32 2.x links a prebuilt descriptor whose version
+    // is not the sketch's, so Arduino projects pass theirs here.
+    const char *running_version;
+    // PEM root certificates to trust for the manifest and image downloads, or
+    // NULL for ESP-IDF's certificate bundle. Arduino-ESP32 2.x has no bundle built
+    // in, so there it is required: github.com and its download host must chain to
+    // one of these roots.
+    const char *ca_pem;
     // Optional hooks; any may be NULL.
     nv_update_gate_cb_t            gate;
     nv_update_status_cb_t          status;
