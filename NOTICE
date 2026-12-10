@@ -1,0 +1,8 @@
+nv_update
+Copyright 2026 NuVoxel LLC
+
+This product includes software developed by NuVoxel LLC, licensed under the
+Apache License, Version 2.0 (see LICENSE).
+
+It is built on ESP-IDF (Apache-2.0), Mbed TLS (Apache-2.0) and cJSON (MIT),
+which are part of ESP-IDF and are not redistributed here.
