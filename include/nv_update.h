@@ -133,6 +133,12 @@ typedef struct {
 // this device's build. Returns false with *err set when there is no usable build.
 bool nv_update_check(const char *tag, nv_release_t *out, nv_update_err_t *err);
 
+// The newest release tags of this project (from its GitHub releases feed), newest
+// first: up to max of them, e.g. "v2026.12.10.004". Pass one to nv_update_check()
+// to read and verify that release, for instance to go back to an older version.
+// Returns the count, or -1 with *err set.
+int nv_update_list(char tags[][40], int max, nv_update_err_t *err);
+
 // The words for a signer: "NuVoxel", "Community, signed by <repo>", "Unsigned".
 const char *nv_update_signer_label(nv_signer_t s, const char *repo, char *buf, size_t n);
 
