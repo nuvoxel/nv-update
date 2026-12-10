@@ -193,15 +193,12 @@ bool nv_update_install(const nv_release_t *rel, bool allow_unofficial, nv_update
     bool ok = nv_update_begin(total, src, rel->sha256, err);
     char *buf = ok ? malloc(4096) : NULL;
     if (ok && !buf) { nv_update_abort("no memory"); nvu_fail(err, "no_memory", "out of memory", NULL); ok = false; }
-    size_t got = 0;
-    int last = -1;
+    size_t got = 0;   // progress is the writer's to report (RECEIVING), not ours
     while (ok && got < total) {
         int r = esp_http_client_read(cli, buf, 4096);
         if (r <= 0) { nv_update_abort("download interrupted"); nvu_fail(err, "network", "download interrupted", NULL); ok = false; break; }
         if (!nv_update_write(buf, (size_t)r, err)) { ok = false; break; }
         got += (size_t)r;
-        int pct = (int)((uint64_t)got * 100 / total);
-        if (pct / 5 != last) { last = pct / 5; nvu_status(NV_UPDATE_DOWNLOADING, pct, "Downloading"); }
     }
     free(buf);
     esp_http_client_close(cli);
