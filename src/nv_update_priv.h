@@ -11,6 +11,9 @@ void nvu_fail(nv_update_err_t *err, const char *code, const char *fmt, const cha
 // Verify a DER ECDSA P-256 signature over data with a PEM public key.
 // "owner/repo" from "https://github.com/owner/repo/releases[/...]"; false if not GitHub.
 bool nvu_repo_from_base(const char *base, char *out, size_t n);
+// Release tags named in a GitHub releases Atom feed ("…/releases/tag/<tag>"), in
+// feed order (newest first), without repeats. Returns how many were found.
+int nvu_atom_tags(const char *xml, char tags[][40], int max);
 // Which signature counts, given the repository the device reads from (cfg_repo),
 // the repository the signed manifest names (NULL if none), and which keys
 // verified. *why gets a short reason when a good signature is set aside.

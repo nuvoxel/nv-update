@@ -98,3 +98,22 @@ const char *nv_update_signer_label(nv_signer_t s, const char *repo, char *buf, s
     else snprintf(buf, n, "Unsigned");
     return buf;
 }
+
+int nvu_atom_tags(const char *xml, char tags[][40], int max)
+{
+    static const char key[] = "/releases/tag/";
+    int n = 0;
+    for (const char *p = xml; n < max && (p = strstr(p, key)); ) {
+        p += sizeof(key) - 1;
+        size_t len = 0;
+        while (p[len] && p[len] != '"' && p[len] != '<' && p[len] != '\'' && p[len] != '/' && !isspace((unsigned char)p[len])) len++;
+        if (len == 0 || len >= 40) continue;
+        char t[40];
+        memcpy(t, p, len); t[len] = 0;
+        bool dup = false;
+        for (int i = 0; i < n && !dup; i++) dup = !strcmp(tags[i], t);
+        if (!dup) strcpy(tags[n++], t);
+    }
+    return n;
+}
+

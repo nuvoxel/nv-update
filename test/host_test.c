@@ -31,6 +31,20 @@ int main(int argc, char **argv)
     CHECK(nv_update_version_cmp("2026.12.10", "2026.12.10.001") < 0);
     CHECK(nv_update_version_cmp("", "2026.12.10.001") < 0);
 
+    // Release tags from a GitHub Atom feed: newest first, no repeats.
+    {
+        char t[4][40];
+        const char *feed = "<feed><link href=\"https://github.com/a/b/releases\"/>"
+            "<entry><link type=\"text/html\" href=\"https://github.com/a/b/releases/tag/v2026.12.10.004\"/>"
+            "<id>tag:github.com,2008:Repository/1/v2026.12.10.004</id></entry>"
+            "<entry><link href=\"https://github.com/a/b/releases/tag/v2026.12.10.003\"/></entry>"
+            "<entry><link href=\"https://github.com/a/b/releases/tag/v2026.12.10.004\"/></entry></feed>";
+        CHECK(nvu_atom_tags(feed, t, 4) == 2);
+        CHECK(!strcmp(t[0], "v2026.12.10.004") && !strcmp(t[1], "v2026.12.10.003"));
+        CHECK(nvu_atom_tags(feed, t, 1) == 1);
+        CHECK(nvu_atom_tags("<feed/>", t, 4) == 0);
+    }
+
     // Repository from the release base.
     char r[80];
     CHECK(nvu_repo_from_base("https://github.com/nuvoxel/panel/releases", r, sizeof(r)) && !strcmp(r, "nuvoxel/panel"));
